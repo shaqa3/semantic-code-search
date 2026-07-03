@@ -1,0 +1,77 @@
+[
+  {
+    "query": "where do we validate auth tokens?",
+    "relevant_files": ["auth/tokens.py"],
+    "relevant_symbol": "verify_jwt",
+    "answerable": true
+  },
+  {
+    "query": "issue a signed session token for a user",
+    "relevant_files": ["auth/tokens.py"],
+    "relevant_symbol": "issue_token",
+    "answerable": true
+  },
+  {
+    "query": "how are passwords hashed before storage?",
+    "relevant_files": ["auth/passwords.py"],
+    "relevant_symbol": "hash_password",
+    "answerable": true
+  },
+  {
+    "query": "check a plaintext password against the stored hash",
+    "relevant_files": ["auth/passwords.py"],
+    "relevant_symbol": "verify_password",
+    "answerable": true
+  },
+  {
+    "query": "database connection pooling",
+    "relevant_files": ["db/pool.py"],
+    "relevant_symbol": "ConnectionPool",
+    "answerable": true
+  },
+  {
+    "query": "apply pending schema migrations",
+    "relevant_files": ["db/pool.py"],
+    "relevant_symbol": "run_migration",
+    "answerable": true
+  },
+  {
+    "query": "rate limiting logic",
+    "relevant_files": ["ratelimit.ts", "ratelimit.go"],
+    "answerable": true
+  },
+  {
+    "query": "token bucket that refills over time",
+    "relevant_files": ["ratelimit.go", "ratelimit.ts"],
+    "relevant_symbol": "TokenBucket",
+    "answerable": true
+  },
+  {
+    "query": "retry a failed request with exponential backoff",
+    "relevant_files": ["web/retry.js"],
+    "relevant_symbol": "retryWithBackoff",
+    "answerable": true
+  },
+  {
+    "query": "format a number as money for display",
+    "relevant_files": ["web/format.js"],
+    "relevant_symbol": "formatCurrency",
+    "answerable": true
+  },
+  {
+    "query": "delay handling until the user stops typing",
+    "relevant_files": ["web/format.js"],
+    "relevant_symbol": "debounce",
+    "answerable": true
+  },
+  {
+    "query": "parse a PDF document into individual pages",
+    "relevant_files": [],
+    "answerable": false
+  },
+  {
+    "query": "train a neural network on image data",
+    "relevant_files": [],
+    "answerable": false
+  }
+]

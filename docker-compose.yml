@@ -1,0 +1,29 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - scs-data:/app/data
+    environment:
+      # Point at an Ollama daemon running on the host machine.
+      OLLAMA_HOST: "http://host.docker.internal:11434"
+      SCS_EMBED_MODEL: "nomic-embed-text"
+      SCS_CHAT_MODEL: "qwen2.5-coder"
+      # To run the demo without Ollama, uncomment these two:
+      # SCS_EMBED_BACKEND: "offline"
+      # SCS_LLM_BACKEND: "offline"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "4173:4173"
+    depends_on:
+      - backend
+    # In production you'd front the API with a reverse proxy; for the demo,
+    # run `npm run dev` (Vite proxy) instead — see the README.
+
+volumes:
+  scs-data:

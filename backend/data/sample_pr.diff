@@ -1,0 +1,32 @@
+diff --git a/auth/tokens.py b/auth/tokens.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/auth/tokens.py
++++ b/auth/tokens.py
+@@ -30,10 +30,15 @@ def verify_jwt(token: str, secret: str) -> dict:
+     expected = _sign(f"{header_b64}.{payload_b64}".encode(), secret)
+-    if expected != sig:
+-        raise ValueError("bad signature")
++    if not hmac.compare_digest(expected, sig):
++        raise ValueError("bad signature")
++
++    # TODO: also verify the "alg" header to reject "none" tokens.
+     pad = "=" * (-len(payload_b64) % 4)
+     claims = json.loads(base64.urlsafe_b64decode(payload_b64 + pad))
+     if claims.get("exp", 0) < int(time.time()):
+         raise ValueError("token expired")
++    print("verified token for", claims.get("sub"))
+     return claims
+diff --git a/db/pool.py b/db/pool.py
+index 2b3c4d5..6e7f8a9 100644
+--- a/db/pool.py
++++ b/db/pool.py
+@@ -50,3 +50,8 @@ def run_migration(conn, migrations_dir):
+         conn.execute("INSERT INTO _migrations (name) VALUES (?)", (name,))
+         conn.commit()
+         count += 1
+     return count
++
++
++def drop_all_tables(conn):
++    conn.executescript("DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS sessions;")
++    conn.commit()
