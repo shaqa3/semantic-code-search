@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Boot app and smoke-test the search loop
+        # Offline backends (hash embeddings + extractive explanations) so CI needs
+        # no GPU or Ollama daemon but still exercises walk -> chunk -> embed ->
+        # retrieve -> explain -> PR-summarize -> eval end to end.
+        env:
+          SCS_EMBED_BACKEND: offline
+          SCS_LLM_BACKEND: offline
+        run: |
+          python - <<'PY'
+          import json
+          from fastapi.testclient import TestClient
+          from app.main import app
+
+          with TestClient(app) as c:
+              # Lifespan indexes the bundled sample repo.
+              h = c.get("/api/health").json()
+              assert h["status"] == "ok"
+              assert h["store"]["chunks"] > 0, h
+              assert c.get("/openapi.json").status_code == 200
+
+              # NL search finds the right symbol by meaning.
+              s = c.post("/api/search", json={"query": "where do we validate auth tokens?"}).json()
+              top = s["results"][0]
+              assert "tokens.py" in top["path"] and "verify_jwt" in top["symbol"], top
+
+              # Hybrid vs dense-only both return results.
+              assert c.post("/api/search", json={"query": "rate limit", "hybrid": False}).json()["results"]
+
+              # Explain streams meta + tokens + done over SSE.
+              with c.stream("POST", "/api/explain", json={"chunk_id": top["chunk_id"]}) as resp:
+                  events, text, ev = [], "", None
+                  for line in resp.iter_lines():
+                      if line.startswith("event:"): ev = line.split(":", 1)[1].strip(); events.append(ev)
+                      elif line.startswith("data:") and ev == "token":
+                          text += json.loads(line.split(":", 1)[1])["text"]
+              assert "meta" in events and "done" in events, events
+              assert "verify_jwt" in text, text
+
+              # PR summarizer surfaces deterministic risk flags.
+              diff = open("data/sample_pr.diff").read()
+              with c.stream("POST", "/api/pr/summarize", json={"diff": diff}) as resp:
+                  flags, ev = [], None
+                  for line in resp.iter_lines():
+                      if line.startswith("event:"): ev = line.split(":", 1)[1].strip()
+                      elif line.startswith("data:") and ev == "flags":
+                          flags = json.loads(line.split(":", 1)[1])["flags"]
+              assert any("test" in f.lower() for f in flags), flags
+              assert any("destructive" in f.lower() or "sql" in f.lower() for f in flags), flags
+
+              # Eval harness runs; hybrid MRR >= dense-only MRR and hit@k is strong.
+              hy = c.post("/api/eval", json={"hybrid": True}).json()["summary"]
+              dz = c.post("/api/eval", json={"hybrid": False}).json()["summary"]
+              assert hy["hit_at_k"] >= 0.8, hy
+              assert hy["mrr"] >= dz["mrr"], (hy, dz)
+
+              # Delete a file.
+              files = c.get("/api/files").json()["files"]
+              assert c.delete(f"/api/files/{files[0]['id']}").status_code == 200
+
+              print("OK  hit@k=%.2f  hybrid_mrr=%.3f  dense_mrr=%.3f  sym@1=%.2f"
+                    % (hy["hit_at_k"], hy["mrr"], dz["mrr"], hy["symbol_at_1"]))
+          PY
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Type-check and build
+        run: npm run build
