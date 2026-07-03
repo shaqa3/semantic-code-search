@@ -45,12 +45,22 @@ class Settings:
     # Retrieval defaults.
     top_k: int = field(default_factory=lambda: int(_env("SCS_TOP_K", "8")))
     candidate_k: int = field(default_factory=lambda: int(_env("SCS_CANDIDATE_K", "40")))
-    # If the best dense score is below this, "explain" refuses rather than
-    # hallucinating about code that isn't really relevant.
-    min_score: float = field(default_factory=lambda: float(_env("SCS_MIN_SCORE", "0.15")))
+    # If the best dense score is below this, search reports "nothing relevant"
+    # rather than confidently returning junk. The right value is *backend-
+    # dependent*: real embedding models (nomic-embed-text) sit on a much higher
+    # cosine baseline — even an unrelated query lands around ~0.43 — than the
+    # offline hash embeddings (~0.15). So unless SCS_MIN_SCORE is set explicitly,
+    # we pick a sensible default per backend in __post_init__. (Learned the hard
+    # way: a single 0.15 threshold let out-of-repo queries slip through as false
+    # positives once real embeddings were plugged in.)
+    min_score: float = field(default_factory=lambda: float(_env("SCS_MIN_SCORE", "0")) or -1.0)
 
     # Indexer limits — skip generated/vendored trees and huge files.
     max_file_bytes: int = field(default_factory=lambda: int(_env("SCS_MAX_FILE_BYTES", "200000")))
+
+    def __post_init__(self) -> None:
+        if self.min_score < 0:  # not set explicitly — choose per backend
+            self.min_score = 0.15 if self.embed_backend == "offline" else 0.5
 
     def public(self) -> Dict[str, Any]:
         return asdict(self)

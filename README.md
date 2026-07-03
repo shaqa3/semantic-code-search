@@ -62,30 +62,54 @@ library.
 the entire loop — and CI — run with no GPU or daemon. Same code path end to end;
 only the vectors and token source change.
 
-## Results
+## Results — and what running it actually taught me
 
 Retrieval scored against a labelled set of 13 natural-language queries
 (11 answerable + 2 out-of-repo negatives), each tagged with the file and often
-the exact symbol that should come back. `make eval` reproduces this
-(offline embeddings, so treat it as a **floor** — real Ollama embeddings lift the
-dense half on paraphrase queries):
+the exact symbol that should come back. Two backends, and the comparison is more
+interesting than "hybrid wins":
+
+**Real Ollama embeddings** (`nomic-embed-text`, the recommended backend) —
+`make eval-ollama`:
 
 | retriever | hit@k | MRR | recall@k | symbol@1 | accuracy |
 |-----------|:-----:|:---:|:--------:|:--------:|:--------:|
-| **hybrid (dense + BM25, RRF)** | **0.91** | **0.864** | **0.91** | **0.55** | **0.85** |
+| dense only | **1.00** | **1.00** | **1.00** | **0.73** | **1.00** |
+| hybrid (dense + BM25, RRF) | 0.91 | 0.909 | 0.91 | 0.64 | 0.92 |
+
+**Offline hash embeddings** (deterministic floor, no model) — `make eval`:
+
+| retriever | hit@k | MRR | recall@k | symbol@1 | accuracy |
+|-----------|:-----:|:---:|:--------:|:--------:|:--------:|
+| **hybrid (dense + BM25, RRF)** | **0.91** | **0.864** | **0.91** | **0.55** | 0.85 |
 | dense only | 0.91 | 0.788 | 0.91 | 0.46 | 0.85 |
 
-**What the rerank buys:** fusing BM25 into the ranking lifts **MRR +0.076** and
-**symbol@1 +0.09** — it doesn't find *more* right files (hit@k is unchanged), it
-pushes the exact symbol higher up the list, which is the whole game for a "jump
-to the code" tool. `symbol@1` = the single top result is the labelled symbol;
-the negatives confirm an out-of-repo query stays below the confidence threshold
-instead of confidently returning junk.
+**The finding: hybrid's value is conditional, and the eval is what proved it.**
+With a strong embedder on a small, semantically-distinct repo, dense retrieval is
+already near-perfect (every answerable query at rank 1, MRR 1.00) — and RRF
+fusion *slightly hurts*, because BM25 lexical noise can outrank an already-correct
+dense result (here it demoted `debounce` below the cutoff). But with weak
+embeddings — or on queries that hinge on an exact identifier or error string —
+hybrid clearly wins: on the offline floor it lifts **MRR +0.076** and
+**symbol@1 +0.09**. So hybrid is the robust *default* (you rarely control how good
+the embedder is on a given repo), but "always rerank" is a myth the numbers
+dispel. The UI's hybrid toggle lets you see this yourself.
+
+**A real bug the live run caught: the confidence threshold was backend-dependent.**
+Offline hash embeddings sit near cosine ~0.15; `nomic-embed-text` sits far higher
+— even an out-of-repo query ("parse a PDF", "train a neural network") lands around
+~0.43. A single `min_score = 0.15` let both negatives through as false positives
+the moment real embeddings were plugged in (accuracy 0.85, not 1.00). The fix is a
+[backend-aware default](backend/app/config.py) (0.15 offline / 0.5 Ollama), which
+restores correct refusal (accuracy → 1.00). Exactly the kind of thing an eval
+harness exists to surface.
 
 > **Metrics, defined.** `hit@k` — a relevant chunk is anywhere in the top-k.
 > `MRR` — 1/rank of the first relevant chunk, averaged (rewards ranking it
 > *first*). `recall@k` — fraction of a query's relevant files retrieved.
-> `symbol@1` — top result is the exact labelled symbol.
+> `symbol@1` — top result is the exact labelled symbol. The negatives check that
+> an out-of-repo query stays below the confidence threshold instead of returning
+> junk.
 
 ## Quickstart
 
